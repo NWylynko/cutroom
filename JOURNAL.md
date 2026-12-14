@@ -2,6 +2,25 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 86 · 2026-12-14 · e2e from ground truth: green on Linux; takes within a frame tie
+Did: e2e assertions that hardcoded the `say` voice's times now read the fixtures' ground truth.
+`expect_py` checks a command's output with a Python condition that sees talk.json (L[i] spoken
+lines, BURST, DUR) and `cutroom timeline --json`. Ranges and cut points are computed the same way
+(listen around the burst, take2 cut from line 4 ± 0.5 s, the clipped-word cut from inside words 4 and
+8, the take2 frame compared at its segment's output time). AAC/video start offsets come from the
+manifests' ffprobe readings. Most checks got stricter than the regexes they replace (start and end
+of a phrase within 0.25 s instead of "0:10.x–0:12.x"; the retake cut must start ≤ 0.15 s before
+the false start and end before the good take). Recogniser wording is accepted both ways where it
+isn't the point ("is,? [Uu][Mm]", "[Bb]y the way"). `listen too long` uses the recorder (longer
+than 30 s with any voice). FIX is absolute (checks run inside project folders).
+Product fix: the default source (look, listen, transcript) was "the longest video, ties: first id"
+with a 1 µs tie. talk-vfr beat talk by 0.3 ms of AAC padding, so look/listen silently switched to
+the VFR copy. Now takes within a frame (1/24 s) tie: TestLongerNeedsMoreThanAFrame.
+Measured: e2e 317/317 on piper fixtures (r85: 288); make check green. Not verified on macOS `say`
+fixtures (no Mac here); the new conditions were written to hold for both, and helpers avoid
+Python ≥ 3.12-only f-strings.
+Next: grader tone_mapped on Linux; then the backlog as before.
+
 ### 85 · 2026-12-14 · Grader on Linux: recorder sound measured on speech, software HDR reference
 Did: the r84 `audio_from=recorder.wav` FAIL was the grader, not cutroom. A render of the same edit
 with the camera's sound proves it: above-4 kHz share vs full level, recorder render −19.3 dB,

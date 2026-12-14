@@ -2,7 +2,7 @@
 # Scripted end-to-end runs on synthetic fixtures (LOOP.md tier T1). Asserts on outputs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-FIX=evals/work/fixtures
+FIX="$PWD/evals/work/fixtures"
 W=$(mktemp -d evals/work/e2e.XXXX)
 trap 'rm -rf "$W"' EXIT
 pass=0; fail=0
@@ -12,6 +12,38 @@ expect() { # name, command..., checks via grep on output
   local name=$1 pattern=$2; shift 2
   local out; out=$("$@" 2>&1) || true
   if grep -qE -- "$pattern" <<<"$out"; then ok "$name"; else bad "$name" "$out"; fi
+}
+# Times come from the fixtures' ground truth (talk.json), not from one TTS voice: L[i] is the i-th
+# spoken line {say,start,end}, BURST the noise burst's start, DUR talk.mp4's length; t("0:06.2") = 6.2;
+# cap(rx) = the time in rx's first group of the command's output; tl() = `cutroom timeline --json`.
+export FIX
+PYLIB='
+import json, os, re, subprocess, sys
+o = os.environ.get("OUT", "")
+F = os.environ["FIX"]
+def J(n): return json.load(open(os.path.join(F, n + ".json")))
+T = J("talk"); DUR = T["duration"]
+L = [l for l in T["lines"] if l.get("say")]
+_b = [l for l in T["lines"] if l.get("burst")][0]
+BURST = _b["start"] + (_b["pause"] - 0.25) / 2
+def t(s):
+    p = s.split(":")
+    return 60 * float(p[0]) + float(p[1]) if len(p) > 1 else float(s)
+def cap(rx, k=1):
+    m = re.search(rx, o, re.M)
+    return t(m.group(k)) if m else float("nan")
+def S(i): return L[i]["start"]
+def E(i): return L[i]["end"]
+def seg(src): return [g for g in tl()["segments"] if g["source"] == src][0]
+def tl(): return json.loads(subprocess.run(["cutroom", "timeline", "--json"], capture_output=True, text=True).stdout)["result"]
+'
+truth() { python3 -c "$PYLIB
+print($1)"; }
+expect_py() { # name, python condition (sees o = the output, and PYLIB), command...
+  local name=$1 cond=$2; shift 2
+  local out; out=$("$@" 2>&1) || true
+  if OUT="$out" python3 -c "$PYLIB
+sys.exit(0 if ($cond) else 1)"; then ok "$name"; else bad "$name" "$out"; fi
 }
 
 expect "doctor ok"            'all dependencies ok'                 cutroom doctor
@@ -35,8 +67,8 @@ expect "unknown id suggests"   'did you mean source "talk"'          cutroom ins
 expect "inspect a loose file"  'no problems found'                   cutroom inspect --fast talk.mp4
 expect "transcribe"            'talk +[0-9]+ words, 7 phrases'        cutroom transcribe talk talk-vfr
 expect "transcribe cached"     'cached'                              cutroom transcribe talk
-expect "phrases"               '0:10\.[0-9]+–0:12\.[0-9]+  The first thing you need is an old laptop' cutroom transcript talk
-expect "vfr times on source clock" '^0:06\.3[0-2][0-9]–'             cutroom transcript talk-vfr
+expect_py "phrases" 'abs(cap(r"([0-9:.]+)–[0-9:.]+  The first thing you need is an old laptop") - L[2]["start"]) < 0.25 and abs(cap(r"[0-9:.]+–([0-9:.]+)  The first thing you need is an old laptop") - L[2]["end"]) < 0.25' cutroom transcript talk
+expect_py "vfr times on source clock" 'abs(cap(r"^ *([0-9:.]+)–[0-9:.]+  The first thing you need is") - L[1]["start"]) < 0.06' cutroom transcript talk-vfr
 expect "retake suspect"        'repeat .*first thing you need'       cutroom transcript talk --suspects
 expect "sound suspect"         'sound .*no words'                    cutroom transcript talk --suspects
 expect "breath not a suspect"  'breath\(s\) not listed'              cutroom transcript talk --suspects
@@ -46,11 +78,12 @@ expect "untranscribed → fix"   'cutroom transcribe mic'              cutroom t
 expect "look sheet"            'contact sheet of talk: 8 frames'     cutroom look 6-12 --count 8
 expect "look frame rotated"    'frame 375 of talk-rot'               cutroom look 12.5 --source talk-rot
 expect "look crop"             '_crop100-50-200-100.png'             cutroom look 3 --crop 100,50,200,100
-expect "look past end → fix"   'is 30\.[0-9]+ s long'                cutroom look 400
-expect "listen finds burst"    'sound with no transcript words 0:16\.9' cutroom listen 15.3-18.9
-expect "listen heard"          'heard \(isolated clip\): .*by the way' cutroom listen 15.3-18.9
-expect "listen a b = range"   'heard \(isolated clip\): .*by the way' cutroom listen 15.3 18.9
-expect "listen too long → fix" 'at most 30 s'                        cutroom listen 0-29.9 --pad 1
+expect_py "look past end → fix" 'abs(cap(r"talk is ([0-9.]+) s long") - DUR) < 0.05' cutroom look 400
+la=$(truth 'f"{BURST-1.7:.1f}"'); lb=$(truth 'f"{S(4)+1.2:.1f}"') # the burst and the aside's start
+expect_py "listen finds burst" 'abs(cap(r"sound with no transcript words ([0-9:.]+)") - BURST) < 0.08' cutroom listen $la-$lb
+expect "listen heard"          'heard \(isolated clip\): .*[Bb]y the way' cutroom listen $la-$lb
+expect "listen a b = range"   'heard \(isolated clip\): .*[Bb]y the way' cutroom listen $la $lb
+expect "listen too long → fix" 'at most 30 s'                        cutroom listen 0-29.9 --pad 1 --source mic
 # rotated source must come out upright: compare a frame with the clean source's frame
 cutroom look 12.5 --source talk --json >/dev/null; cutroom look 12.5 --source talk-rot --json >/dev/null
 d=$(ffmpeg -v error -i .cutroom/look/talk_12_500.png -i .cutroom/look/talk-rot_12_500.png -lavfi "[0][1]psnr" -f null - 2>&1; ffmpeg -i .cutroom/look/talk_12_500.png -i .cutroom/look/talk-rot_12_500.png -lavfi "[0:v]crop=iw:ih-40:0:0[a];[1:v]crop=iw:ih-40:0:0[b];[a][b]psnr" -f null - 2>&1 | grep -o 'average:[0-9.inf]*')
@@ -61,16 +94,16 @@ popd >/dev/null
 E="$W/edit"; mkdir -p "$E"; cp $FIX/talk.mp4 "$E/"; pushd "$E" >/dev/null
 cutroom init talk.mp4 >/dev/null; cutroom transcribe --passes 1 >/dev/null
 expect "timeline before edit → fix" 'make the first edit'             cutroom timeline
-expect "tighten lists pauses"       'pauses \(source time\): 0:04\.[0-9]+ 2\.[0-9]+→0\.32 s' cutroom edit tighten --dry-run
-expect "tighten names lost sound"   'would also remove the sound with no words at source 0:16\.9' cutroom edit tighten --dry-run
+expect_py "tighten lists pauses" 'abs(cap(r"pauses \(source time\): ([0-9:.]+) ") - L[0]["end"]) < 0.15 and abs(float(re.search(r"pauses \(source time\): [0-9:.]+ ([0-9.]+)→0\.32 s", o).group(1)) - (L[1]["start"] - L[0]["end"])) < 0.25' cutroom edit tighten --dry-run
+expect_py "tighten names lost sound" 'abs(cap(r"would also remove the sound with no words at source ([0-9:.]+)") - BURST) < 0.08' cutroom edit tighten --dry-run
 expect "tighten creates timeline"   'created timeline from talk'      cutroom edit tighten
 expect "tighten flags retake"       'retake-kept'                     cutroom timeline
 expect "ambiguous --from lists"     'occurs 2 times'                  cutroom edit cut --from "The first thing you need is" --to "thing."
 fixcmd=$(cutroom timeline | grep -o 'cut the false start: `[^`]*`' | sed 's/^cut the false start: `//; s/`$//')
 expect "retake warning has a cut command" '^cutroom edit cut --from' echo "$fixcmd"
-expect "its cut removes the false start"  'removed\): "The first thing you need is, UM, the first thing\."' sh -c "$fixcmd"
+expect "its cut removes the false start"  'removed\): "The first thing you need is,? [Uu][Mm], the first thing\."' sh -c "$fixcmd"
 cutroom edit undo >/dev/null
-expect "cut retake by words"        'removed\): "The first thing you need is, UM, the first thing\."' cutroom edit cut --from "The first thing you need is, um" --to "the first thing."
+expect "cut retake by words"        'removed\): "The first thing you need is,? [Uu][Mm], the first thing\."' cutroom edit cut --from "The first thing you need is, um" --to "the first thing."
 expect "join pause is real"         'join: .*\(pause 0\.[23][0-9] s\)'  cutroom edit cut --from "By the way" --to "keyboard." --dry-run
 expect "--to = --from cuts that phrase" 'removed\): "By the way' cutroom edit cut --from "By the way" --to "By the way" --dry-run
 expect "--from with a time → range"  'is a time, not words' cutroom edit cut --from 12.5 --to 14 --dry-run
@@ -91,7 +124,7 @@ grep -q 'GRADE tighten: PASS' <<<"$g" && ok "independent grader passes the rende
 pushd "$E" >/dev/null
 expect "look --cuts"                'cuts 1–4 of 4'                   cutroom look --cuts
 expect "look --output marks cut"    'red bar = a cut'                 cutroom look --output 3-5 --count 8
-expect "listen --output (render)"   'cuts in range: 0:03\.933'         cutroom listen --output 3-5
+expect_py "listen --output (render)" 'abs(cap(r"cuts in range: ([0-9:.]+)") - (lambda s: s[0]["out_start"] + s[0]["duration"])(tl()["segments"])) < 0.002' cutroom listen --output 3-5
 expect "look --file"                'of out/final.mp4 at 0:03\.900 \(file time\)' cutroom look 3.9 --file out/final.mp4
 expect "look <file> <time>"         'of out/final.mp4 at 0:03\.900 \(file time\)' cutroom look out/final.mp4 3.9
 expect "listen <file> needs range"  'cutroom listen out/final.mp4 3-5' cutroom listen out/final.mp4
@@ -115,7 +148,9 @@ ffmpeg -v error -y -i out/final.mp4 -itsoffset 0.1 -i out/final.mp4 -map 0:v -ma
 expect "check: audio 100 ms late"   'FAIL sync .*worst \+(9[0-9]|10[0-9]) ms'  cutroom check out/late.mp4
 ffmpeg -v error -y -i out/final.mp4 -vf "trim=start_frame=3,setpts=PTS-STARTPTS,tpad=stop=3:stop_mode=clone" -c:v libx264 -crf 18 -c:a copy out/shift.mp4; cp $M out/shift.mp4.cutroom.json
 expect "check: picture 3 frames off" 'FAIL picture .*about \+3 frames' cutroom check out/shift.mp4
-cutroom edit cut 1.9-2.9 >/dev/null; cutroom render out/clip.mp4 >/dev/null 2>&1
+# a cut from inside the 4th word of the first line to inside the 8th
+mid=$(cutroom transcript talk --words --json | python3 -c 'import json,sys;w=json.load(sys.stdin)["result"]["words"];print("%.2f-%.2f"%((w[3]["start"]+w[3]["end"])/2,(w[7]["start"]+w[7]["end"])/2))')
+cutroom edit cut $mid >/dev/null; cutroom render out/clip.mp4 >/dev/null 2>&1
 expect "check: clipped word"        'WARN clipped-word .*inside the word' cutroom check out/clip.mp4
 expect "timeline: broken sentence"  'broken-sentence'                 cutroom timeline
 expect "transcript --file render"   'out/clip\.mp4 — [0-9]+ words'     cutroom transcript --file out/clip.mp4
@@ -137,7 +172,7 @@ python3 -c "import json;t=json.load(open('timeline.json'));t['audio']='mic';json
 expect "render refuses hand-set unsynced audio" 'audio-not-synced|have not been aligned|is not aligned to' cutroom render
 cutroom edit undo >/dev/null; cutroom edit tighten >/dev/null
 expect "sync measures offset"         'mic started recording 1\.70[01] s before talk' cutroom sync mic
-expect "sync says it in plain words"  'in plain words: the same moment is 0:15\.1[0-9]+ in talk and 0:16\.8' cutroom sync mic
+expect_py "sync says it in plain words" 'abs(cap(r"in plain words: the same moment is ([0-9:.]+) in talk") - DUR/2) < 0.02 and abs(cap(r"in talk and ([0-9:.]+) in mic") - cap(r"the same moment is ([0-9:.]+) in talk") - 1.7) < 0.003' cutroom sync mic
 expect "edit audio after sync"        'takes its sound from mic'        cutroom edit audio mic
 expect "timeline shows audio source"  'sound from mic'                  cutroom timeline
 expect "render with recorder audio"   'wrote out/final.mp4'             cutroom render
@@ -192,7 +227,7 @@ expect "zoom a span"               'zoom 1\.15× on talk .*centred at 0\.50,0\.4
 expect "zoom upscale warning"      'upscales the source 1\.50×.*L40'   cutroom edit zoom 1.5 --text "Your server is ready." --anchor 0.5,0.5
 expect "timeline shows zoom"       '\[zoom 1\.50× at 0\.50,0\.50\]' cutroom timeline
 expect "joins: zoom is not a cut"  'zoom 1\.00× → 1\.50× \(no cut'    cutroom timeline --joins
-expect "look --output labels zoom" 'wrote .*output_'                  cutroom look --output 19.5
+expect "look --output labels zoom" 'wrote .*output_'                  cutroom look --output $(truth '"%.1f" % (tl()["duration"] - 1)')
 cutroom render >/dev/null 2>&1
 expect "check through the zoom"    'ok   picture +[0-9]+ sampled frames match' cutroom check
 python3 -c "import json;m=json.load(open('out/final.mp4.cutroom.json'));[g.pop('zoom',None) for g in m['segments']];json.dump(m,open('out/final.mp4.cutroom.json','w'))"
@@ -202,7 +237,8 @@ popd >/dev/null
 
 # multi-take: replace a line with another take's version, reorder, render, check per-segment sound
 T="$W/takes"; mkdir -p "$T"; cp $FIX/talk.mp4 "$T/"; pushd "$T" >/dev/null
-ffmpeg -v error -y -ss 13.5 -t 2.5 -i talk.mp4 -vf negate -c:v libx264 -preset veryfast -c:a aac take2.mp4
+t2in=$(truth 'f"{S(3)-0.5:.3f}"'); t2len=$(truth 'f"{E(3)-S(3)+1:.3f}"') # "Then install Linux on it." ±0.5 s
+ffmpeg -v error -y -ss $t2in -t $t2len -i talk.mp4 -vf negate -c:v libx264 -preset veryfast -c:a aac take2.mp4
 cutroom init talk.mp4 take2.mp4 >/dev/null; cutroom transcribe --passes 1 >/dev/null
 expect "first edit uses longest take" 'created timeline from talk .*longest video' cutroom edit tighten
 cutroom edit cut --from "Then install" --to "on it." >/dev/null
@@ -216,7 +252,10 @@ cutroom edit undo >/dev/null
 cutroom render >/dev/null 2>&1
 expect "check: each take's sound"  'ok   sync .*each segment.s own sound source \(take2, talk\)' cutroom check
 expect "check: take2 picture"      'ok   picture'                     cutroom check
-ffmpeg -v error -y -ss 10.5 -i out/final.mp4 -frames:v 1 o.png; ffmpeg -v error -y -ss 1.3 -i take2.mp4 -frames:v 1 t2.png
+# the middle of the line in take2, and the output moment that shows it
+t2mid=$(truth 'f"{0.5+(E(3)-S(3))/2:.3f}"')
+omid=$(truth "'%.3f' % (seg('take2')['out_start'] + $t2mid - seg('take2')['in'])")
+ffmpeg -v error -y -ss $omid -i out/final.mp4 -frames:v 1 o.png; ffmpeg -v error -y -ss $t2mid -i take2.mp4 -frames:v 1 t2.png
 d=$(ffmpeg -i o.png -i t2.png -lavfi "[0:v]format=gray[a];[1:v]format=gray[b];[a][b]psnr" -f null - 2>&1 | grep -o 'average:[0-9.]*' | cut -d: -f2)
 awk -v d="$d" 'BEGIN{exit !(d > 20)}' && ok "render shows take2 where added (psnr $d)" || bad "render shows take2 where added" "psnr $d"
 popd >/dev/null
@@ -329,8 +368,9 @@ popd >/dev/null
 V="$W/vfr"; mkdir -p "$V"; cp $FIX/talk-vfr.mp4 "$V/"; pushd "$V" >/dev/null
 cutroom init talk-vfr.mp4 >/dev/null; cutroom transcribe --passes 1 >/dev/null; cutroom edit tighten >/dev/null
 expect "render states VFR handled"  'variable frame rate \(11 gaps\).*constant 30 fps grid' cutroom render --preview
-expect "render states audio offset" "talk-vfr's sound starts \+0\.064 s from its picture" cutroom render --preview
-expect "check states the offset"    'audio starts at \+0\.064 s, and that offset is in the render' cutroom check out/preview.mp4
+aoff=$(python3 -c "import json;print('%.3f'%json.load(open('$FIX/talk-vfr.json'))['facts']['audio_start_stream'])" | sed 's/\./\\./') # as this ffmpeg wrote it
+expect "render states audio offset" "talk-vfr's sound starts \+$aoff s from its picture" cutroom render --preview
+expect "check states the offset"    "audio starts at \+$aoff s, and that offset is in the render" cutroom check out/preview.mp4
 expect "check names the model"      're-transcribed with base\.en, the model the transcript used' cutroom check out/preview.mp4
 popd >/dev/null
 
@@ -345,7 +385,7 @@ expect "accept a warning"           'accepted retake-kept .*[0-9]+ still open' c
 expect "accepted is listed apart"   'accepted \(decided, not open\): retake-kept' cutroom timeline
 expect "accepted survives an edit"  'accepted \(decided, not open\): retake-kept' sh -c 'cutroom edit cut --from "By the way" --to "keyboard." >/dev/null; cutroom timeline'
 cutroom edit undo >/dev/null; cutroom edit undo >/dev/null
-expect "apply runs the fix"         'applying the retake-kept fix: cutroom edit cut .*cut talk 0:06\.200' sh -c 'cutroom timeline --apply retake-kept | tr "\n" " "'
+expect_py "apply runs the fix" '"applying the retake-kept fix: cutroom edit cut" in o and abs(cap(r"cut talk ([0-9:.]+)–") - L[1]["start"]) < 0.15 and cap(r"cut talk ([0-9:.]+)–") < L[1]["start"] and L[1]["end"] - 0.1 < cap(r"cut talk [0-9:.]+–([0-9:.]+)") < L[2]["start"]' sh -c 'cutroom timeline --apply retake-kept | tr "\n" " "'
 expect "after apply: no retake"     '^none$'                             sh -c 'cutroom timeline | grep -c "WARN\[retake-kept" | grep -q "^0$" && echo none'
 popd >/dev/null
 
@@ -436,7 +476,7 @@ expect "file really in cwd"           'short\.mp4'                       ls out
 expect "check cwd path + project"     '^PASS out/short\.mp4'             cutroom check out/short.mp4 --project shorts/steps
 expect "frame --size"                 'fills 720x1280'                   cutroom edit frame --size 720x1280 --project shorts/steps
 expect "no-timeline names shorts"     'work on a short: --project shorts/' cutroom timeline
-expect "retake range = its cut"       'removes source 0:06\.200–0:09\.433' sh -c 'cutroom edit tighten >/dev/null; cutroom timeline'
+expect_py "retake range = its cut" 'abs(cap(r"removes source ([0-9:.]+)–") - L[1]["start"]) < 0.15 and cap(r"removes source ([0-9:.]+)–") < L[1]["start"] and L[1]["end"] - 0.1 < cap(r"removes source [0-9:.]+–([0-9:.]+)") < L[2]["start"]' sh -c 'cutroom edit tighten >/dev/null; cutroom timeline'
 expect "look <source-id> <time>"      'frame 90 of talk at 0:03\.000'    cutroom look talk 3.0
 expect "look a render whole"          '12 frame\(s\) of out/short\.mp4 at 0:00\.000–'  cutroom look --file out/short.mp4 --project shorts/steps
 expect "render transcript by sentence" '^0:0[0-9.]+–0:0[0-9.]+  [Tt]hen install Linux on it' cutroom transcript --file out/short.mp4 --project shorts/steps
@@ -468,8 +508,9 @@ popd >/dev/null
 U="$W/undo"; mkdir -p "$U"; cp $FIX/talk.mp4 $FIX/pickup.mp4 "$U/"; pushd "$U" >/dev/null
 cutroom init talk.mp4 pickup.mp4 >/dev/null; cutroom transcribe --passes 1 >/dev/null; cutroom edit tighten >/dev/null
 cutroom edit cut --from "By the way" --to "keyboard." >/dev/null
+before=$(cutroom timeline --json | python3 -c 'import json,sys;print("%.3f"%json.load(sys.stdin)["result"]["duration"])')
 expect "undo --dry-run previews"      'would undo: edit cut .*DRY RUN'    sh -c 'cutroom edit undo --dry-run | tr "\n" " "'
-expect "dry run changed nothing"      '17\.[0-9]+ s output'               cutroom timeline
+expect "dry run changed nothing"      "^timeline: .*, ${before//./\\.} s output"   cutroom timeline
 expect "undo then redo"               'redid: edit cut'                   sh -c 'cutroom edit undo >/dev/null; cutroom edit redo'
 expect "moved warning still accepted" 'accepted retake-kept'              cutroom timeline --accept retake-kept@19.5 --reason "kept on purpose"
 expect "listen defaults to the talk"  'talk 0:16\.500–0:17\.800'           cutroom listen 16.5-17.8
@@ -478,10 +519,12 @@ popd >/dev/null
 # M7 SPEC rows: edit split / pin, transcript --retakes / --output / --range, look --overlays
 P="$W/spec"; mkdir -p "$P"; cp $FIX/talk.mp4 "$P/"; pushd "$P" >/dev/null
 cutroom init talk.mp4 >/dev/null; cutroom transcribe --passes 1 >/dev/null
-expect "retakes before an edit"       'no edit yet +takes: 0:0[0-9.]+, 0:1[0-9.]+'  cutroom transcript --retakes
+expect_py "retakes before an edit" '"no edit yet" in o and abs(cap(r"takes: ([0-9:.]+), ") - L[1]["start"]) < 0.1 and abs(cap(r"takes: [0-9:.]+, ([0-9:.]+)") - L[2]["start"]) < 0.1' cutroom transcript --retakes
 cutroom edit tighten >/dev/null
 expect "retakes open"                 'open: 2 takes kept'                cutroom transcript --retakes
-expect "transcript --range"           '0:06\.620–0:06\.900  first'       cutroom transcript --words --range 6-8
+# the false start's first 2 s: its second word, and no word from outside the range
+rg=$(truth 'f"{S(1)+0.05:.2f}-{S(1)+2:.2f}"')
+expect_py "transcript --range" 'L[1]["start"] < cap(r"^ +[0-9]+  ([0-9:.]+)–[0-9:.]+  first\b") < L[1]["start"] + 1 and all(L[1]["start"] - 0.3 < t(x) < L[1]["start"] + 2 for x in re.findall(r"^ +[0-9]+  ([0-9:.]+)–", o, re.M))' cutroom transcript --words --range $rg
 expect "split keeps every frame"      'split at talk 0:1[0-9.]+: s[0-9]+ \| s[0-9]+ \(nothing removed'  cutroom edit split --text "an old laptop"
 expect "split duration unchanged"     'timeline: [0-9]+ segments, ([0-9.]+) s \(was \1 s\)'  sh -c 'cutroom edit undo >/dev/null; cutroom edit split --text "an old laptop"'
 expect "split outside the edit"       'not-in-edit'                        cutroom edit split 0.1
@@ -498,7 +541,8 @@ popd >/dev/null
 
 # L04: a source whose picture starts 43 ms after its sound renders in sync
 L="$W/late"; mkdir -p "$L"; cp $FIX/talk-late.mp4 "$L/"; pushd "$L" >/dev/null
-expect "late first frame reported"    'sound track starts 0\.043 s before the picture'  cutroom inspect talk-late.mp4
+voff=$(python3 -c "import json;print('%.3f'%json.load(open('$FIX/talk-late.json'))['facts']['video_start_stream'])" | sed 's/\./\\./') # as this ffmpeg wrote it
+expect "late first frame reported"    "sound track starts $voff s before the picture"  cutroom inspect talk-late.mp4
 cutroom init talk-late.mp4 >/dev/null; cutroom transcribe --passes 1 >/dev/null; cutroom edit tighten >/dev/null
 cutroom render --preview >/dev/null 2>&1
 expect "late picture renders in sync" '^PASS'                              cutroom check out/preview.mp4

@@ -254,6 +254,11 @@ func loadTranscript(p *project.Project, id string) (*speech.Transcript, error) {
 	return t, nil
 }
 
+// longer reports whether a take of length a is longer than one of length b by more than a frame
+// (1/24 s). Closer than that they are the same length, so the first id wins: a few ms of AAC padding
+// or a VFR clip's last frame must not decide which take is the main one.
+func longer(a, b float64) bool { return a > b+1.0/24 }
+
 // defaultTranscript picks the transcript `transcript` shows with no source named: the edit's main
 // video, else the longest video, else the longest source (a short pickup sorting first must not
 // hide the main take, and a recorder's clock must not stand in for the camera's).
@@ -266,7 +271,7 @@ func defaultTranscript(p *project.Project, have []string) string {
 	for _, video := range []bool{true, false} {
 		for _, id := range have {
 			f := p.Sources[id].Facts
-			if f != nil && (f.Video != nil) == video && f.Duration > bestD {
+			if f != nil && (f.Video != nil) == video && (bestD < 0 || longer(f.Duration, bestD)) {
 				best, bestD = id, f.Duration
 			}
 		}

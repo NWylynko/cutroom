@@ -4,15 +4,12 @@ Top = next. Tags: `[friction]` from an eval (quote the agent), `[lesson Lxx]`, `
 Move done items to the journal, not here.
 
 ## Needs human
+- [r86] On a Mac: run `make e2e` and `make grade-selftest` once with `say` fixtures (`rm -rf
+  evals/work/fixtures` first). Since journal 86, e2e reads times from the manifests; it has only been
+  run on Linux/piper (the loop now runs in a Linux container).
 - (none) — name `cutroom` and Apache-2.0 confirmed 2026-11-24; target is the full SPEC v1.
 
 ## NOW
-- [linux r84] e2e is tied to the macOS `say` voice (30 FAILs on piper fixtures, see journal 84): take
-  source times from the manifests (talk.json lines, burst, take2/pickup cut points, audio_start_stream,
-  video_start_stream, duration) and post-edit numbers from cutroom's own `--json`, without loosening
-  what each check proves. Done = `make e2e` green on piper fixtures; keep `say` green too.
-  r85: 29 left; offsets come from manifest facts (audio_start_stream, video_start_stream: ffmpeg 6.1
-  and 9 write different AAC starts).
 - [linux r85] Grader `tone_mapped` on Linux (zscale+hable reference) doesn't catch a plain matrix
   conversion of HLG on the testsrc fixture (within 10% on saturation and luma range): find a measure
   that separates them (e.g. highlight clipping / mid-grey level), then self-test hdrnaive must FAIL.
