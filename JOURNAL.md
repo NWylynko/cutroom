@@ -2,6 +2,24 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 84 · 2026-12-14 · Linux fixtures: Piper TTS; e2e runs to the end
+Did: first iteration on Linux (cloud container: whisper.cpp built from source, ggml-base.en,
+ffmpeg 6.1.1). espeak-ng fixtures (the untested M0 path) are unusable: whisper hears "Then install
+Linux on it" as "and install it, I saw it" and "an old laptop" as "in an old laptop" (tried
+en-us/en-gb/+f3/+m3 at 150–175 wpm). Added `FIXTURE_TTS=piper` (PIPER = binary, PIPER_VOICE =
+en_US-lessac-medium.onnx): whisper transcribes every line verbatim, even "UM". e2e no longer aborts
+when a grader run exits non-zero (`g=$(… grade …) || true`; the grep still records the FAIL).
+Measured: piper fixtures build in 22 s; talk.mp4 28.756 s (say: 30.233). e2e on piper fixtures:
+287/317 (espeak: 125 passed before the run aborted). All 30 failures are e2e assumptions tied to the
+`say` voice: hardcoded source times (burst 0:16.9, retake 0:06.200–0:09.433, take2 cut with
+`-ss 13.5 -t 2.5` misses "Then"), durations (look 400 → "30.x s long", output 19.5), offsets rounded
+from say's AAC packet layout (+0.064, 0.043), and recogniser details ("UM," with comma).
+Not verified: make e2e could not pass on this platform, before or after (cutroom itself unchanged).
+Surprises: grader `audio_from=recorder.wav` FAILs on the synced-recorder render (output HF −36.3 dB,
+camera −36.8, recorder −25.2) though `check` passes it — either piper's 22 kHz voice leaves too
+little above 4 kHz to tell sources apart, or a real bug. Investigate before anything else.
+Next: e2e times from the fixture manifests (BACKLOG NOW top).
+
 ### 83 · 2026-11-27 · Framing per segment: `edit frame --anchor auto --per-segment`
 Did: one crop anchor for a whole vertical edit can't hold a speaker framed differently across
 takes. Segments get their own fill anchor (Segment.FillAt, MSeg.FillX; 0 = the timeline's): render,

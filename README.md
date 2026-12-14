@@ -109,6 +109,10 @@ make check     # vet + unit tests (including a guard test for every lesson in do
 make e2e       # builds test fixtures, then runs the CLI end to end
 ```
 
+Fixture speech comes from macOS `say`. On Linux use [Piper](https://github.com/rhasspy/piper)
+(`pip install piper-tts`, voice `en_US-lessac-medium`): `FIXTURE_TTS=piper PIPER=<piper binary>
+PIPER_VOICE=<path>/en_US-lessac-medium.onnx make e2e`.
+
 `docs/SPEC.md` is what cutroom is meant to be, `docs/LESSONS.md` the production lessons it is built
 on, and `LOOP.md` how it is developed.
 

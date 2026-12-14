@@ -86,7 +86,7 @@ expect "render"                     'wrote out/final.mp4'             cutroom re
 expect "render cached"              '1 of 1 chunk\(s\) cached'         cutroom render
 expect "render preview 540p"        '\(preview, 960x540\)'             cutroom render --preview
 popd >/dev/null
-g=$(go run ./evals/grade -fixtures $FIX tighten "$E" 2>&1)
+g=$(go run ./evals/grade -fixtures $FIX tighten "$E" 2>&1) || true
 grep -q 'GRADE tighten: PASS' <<<"$g" && ok "independent grader passes the render" || bad "independent grader passes the render" "$(grep -E 'FAIL' <<<"$g")"
 pushd "$E" >/dev/null
 expect "look --cuts"                'cuts 1–4 of 4'                   cutroom look --cuts
@@ -154,7 +154,7 @@ cutroom render out/wrongsync.mp4 >/dev/null 2>&1
 expect "check: wrong recorder offset caught" 'FAIL sync-camera .*worst -(9[0-9]|10[0-9]) ms' cutroom check out/wrongsync.mp4
 mv cutroom.json.bak cutroom.json; rm -f out/wrongsync.mp4*
 popd >/dev/null
-g=$(go run ./evals/grade -fixtures $FIX recorder "$S" 2>&1)
+g=$(go run ./evals/grade -fixtures $FIX recorder "$S" 2>&1) || true
 grep -q 'GRADE recorder: PASS' <<<"$g" && ok "grader passes recorder task via sync" || bad "grader passes recorder task via sync" "$(grep FAIL <<<"$g")"
 pushd "$S" >/dev/null
 expect "dry run says would"           '^would cut .*DRY RUN|would cut'  cutroom edit cut --text "Then install Linux on it." --dry-run

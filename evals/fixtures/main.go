@@ -1,6 +1,7 @@
 // Command fixtures generates synthetic test media with planted, known problems and writes a
 // ground-truth manifest for each. Deterministic for a given machine (speech from macOS `say`;
-// set FIXTURE_TTS=espeak on Linux).
+// on Linux set FIXTURE_TTS=piper, with PIPER (the piper binary) and PIPER_VOICE (an .onnx voice,
+// en_US-lessac-medium) — espeak-ng (FIXTURE_TTS=espeak) is too robotic for whisper to transcribe).
 //
 //	go run ./evals/fixtures -out evals/work/fixtures
 package main
@@ -232,7 +233,26 @@ func speech(tmp string, script []line) ([]line, string) {
 }
 
 func tts(text, out string) {
-	if os.Getenv("FIXTURE_TTS") == "espeak" {
+	switch os.Getenv("FIXTURE_TTS") {
+	case "piper":
+		bin, voice := os.Getenv("PIPER"), os.Getenv("PIPER_VOICE")
+		if bin == "" {
+			bin = "piper"
+		}
+		if voice == "" {
+			fmt.Fprintln(os.Stderr, "FIXTURE_TTS=piper needs PIPER_VOICE (path to en_US-lessac-medium.onnx)")
+			os.Exit(1)
+		}
+		wav := strings.TrimSuffix(out, ".aiff") + ".wav"
+		cmd := exec.Command(bin, "-m", voice, "-f", wav)
+		cmd.Stdin = strings.NewReader(text)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "piper: %v\n%s\n", err, b)
+			os.Exit(1)
+		}
+		ff("-i", wav, out)
+		return
+	case "espeak":
 		run("espeak-ng", "-w", strings.TrimSuffix(out, ".aiff")+".wav", text)
 		ff("-i", strings.TrimSuffix(out, ".aiff")+".wav", out)
 		return
