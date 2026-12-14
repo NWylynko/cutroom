@@ -700,8 +700,7 @@ func wordCheck(renderWav, tmp string, m *render.Manifest, o Options, r *Report) 
 			d = fmt.Sprintf("heard %q where the transcript has %q (usually the recogniser; listen if unsure)", strings.Join(g.extra, " "), strings.Join(g.missing, " "))
 		}
 		seg := segAt(m, g.at)
-		r.add(Item{Check: "words", Status: st, Detail: d, At: round3(g.at), Segment: seg,
-			Fix: fmt.Sprintf("`cutroom listen` the source around it (output %.2f s is in segment %s)", g.at, seg)})
+		r.add(Item{Check: "words", Status: st, Detail: d, At: round3(g.at), Segment: seg, Fix: listenFix(m, r.File, g.at)})
 	}
 }
 
@@ -718,6 +717,36 @@ func rangeEdges(m *render.Manifest) (lo, hi float64, ok bool) {
 		hi = last.OutStart + float64(last.Frames)/rate(m.FPS)
 	}
 	return lo, hi, lo >= 0 || hi >= 0
+}
+
+// listenFix says how to hear a word difference at file time t: the source's own sound at that
+// moment (source time, ready to run) and the render around it.
+func listenFix(m *render.Manifest, file string, t float64) string {
+	a, b := math.Max(0, t-0.5), t+0.5
+	if wd, err := os.Getwd(); err == nil && filepath.IsAbs(file) {
+		if rel, err := filepath.Rel(wd, file); err == nil && !strings.HasPrefix(rel, "..") {
+			file = rel
+		}
+	}
+	render := fmt.Sprintf("`cutroom listen %s %.2f-%.2f`", file, a, b)
+	for _, g := range m.Segments {
+		if t < g.OutStart || t >= g.OutStart+float64(g.Frames)/rate(m.FPS) {
+			continue
+		}
+		src := g.In + t - g.OutStart
+		f := fmt.Sprintf("listen: `cutroom listen %.2f-%.2f --source %s` (%s at %s, the output's %.2f s in %s), or the render: %s",
+			math.Max(0, src-0.5), src+0.5, g.Source, g.Source, clockOf(src), t, g.ID, render)
+		if au := m.AudioOf(g); au != "" && au != g.Source {
+			f += fmt.Sprintf(" — the render's sound here comes from %s, on its own clock", au)
+		}
+		return f
+	}
+	return "listen to the render: " + render
+}
+
+func clockOf(s float64) string {
+	n := int(math.Round(s * 1000))
+	return fmt.Sprintf("%d:%02d.%03d", n/60000, n/1000%60, n%1000)
 }
 
 func segAt(m *render.Manifest, t float64) string {

@@ -2,6 +2,17 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 89 · 2026-12-14 · check word WARNs say where in the source to listen
+Did: r15 friction (4/6; tighten-sonnet: "its fix line says to run `listen`, but not where in the
+source to look"). A words WARN's fix line is now ready to run: "listen: `cutroom listen 25.51-26.51
+--source talk` (talk at 0:26.007, the output's 17.34 s in s7), or the render: `cutroom listen
+out/final.mp4 16.84-17.84`", ±0.5 s around the difference; when the segment's sound comes from
+another source (a recorder) it says so. The render path is given relative to the working directory.
+Tests: TestListenFixGivesSourceTime; e2e takes the command from a real check WARN and runs it.
+Measured: on piper talk the two WARNs point at source 6.90 ("is UM") and 26.01 ("And that's it"),
+both right. make check green; e2e 322/322.
+Next: the piper recorder fixture's 0.0 dBTP peak.
+
 ### 88 · 2026-12-14 · transcribe reports progress
 Did: r15's medium friction (6/6 agents: "a 14-minute run looks identical to a hung one, and I killed
 a run that may have been about to finish"). whisper-cli runs with -pp; its "progress = N%" lines

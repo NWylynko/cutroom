@@ -152,6 +152,10 @@ expect "check: picture 3 frames off" 'FAIL picture .*about \+3 frames' cutroom c
 mid=$(cutroom transcript talk --words --json | python3 -c 'import json,sys;w=json.load(sys.stdin)["result"]["words"];print("%.2f-%.2f"%((w[3]["start"]+w[3]["end"])/2,(w[7]["start"]+w[7]["end"])/2))')
 cutroom edit cut $mid >/dev/null; cutroom render out/clip.mp4 >/dev/null 2>&1
 expect "check: clipped word"        'WARN clipped-word .*inside the word' cutroom check out/clip.mp4
+# r15 friction: a word WARN says where in the source to listen, as a command that runs
+lcmd=$( (cutroom check out/clip.mp4 || true) | grep -o '→ listen: `cutroom listen [0-9.]*-[0-9.]* --source [a-z0-9-]*`' | head -1 | sed 's/^→ listen: `//; s/`$//')
+expect "word WARN gives a source listen" '^cutroom listen [0-9.]+-[0-9.]+ --source talk$' echo "$lcmd"
+expect "that listen command runs"   'heard \(isolated clip\)'        $lcmd
 expect "timeline: broken sentence"  'broken-sentence'                 cutroom timeline
 expect "transcript --file render"   'out/clip\.mp4 — [0-9]+ words'     cutroom transcript --file out/clip.mp4
 expect "transcript <render path>"   'out/clip\.mp4 — [0-9]+ words'     cutroom transcript out/clip.mp4
