@@ -282,3 +282,39 @@ func TestVocabKeyAndPrompt(t *testing.T) {
 		t.Errorf("prompt %q", p)
 	}
 }
+
+// A slow recogniser must never look hung: a start report, heartbeats while it is silent, then its
+// percentages. A fake whisper-cli stands in for the real one.
+func TestProgressHeartbeatsAndPercentages(t *testing.T) {
+	dir := t.TempDir()
+	script := `#!/bin/sh
+of=""
+while [ $# -gt 0 ]; do [ "$1" = "-of" ] && of=$2; shift; done
+sleep 0.35
+echo "whisper_print_progress_callback: progress =  40%" >&2
+sleep 0.05
+echo "whisper_print_progress_callback: progress = 100%" >&2
+printf '{"transcription":[{"tokens":[{"text":" hi","offsets":{"from":0,"to":500},"p":0.9}]}]}' > "$of.json"
+`
+	if err := os.WriteFile(filepath.Join(dir, "whisper-cli"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var got []Progress
+	o := Options{Model: "ggml-x.bin", Passes: 1, Heartbeat: 100 * time.Millisecond, Progress: func(p Progress) { got = append(got, p) }}
+	raw, err := whisperPass(o, 1, 1, "in.wav", "", dir)
+	if err != nil || len(raw) != 1 || raw[0].Text != "hi" {
+		t.Fatalf("words %v, err %v", raw, err)
+	}
+	beats, pcts := 0, []int{}
+	for _, p := range got[1:] {
+		if p.Pct < 0 {
+			beats++
+		} else {
+			pcts = append(pcts, p.Pct)
+		}
+	}
+	if got[0].Pct != -1 || got[0].Elapsed != 0 || beats < 2 || len(pcts) != 2 || pcts[0] != 40 || pcts[1] != 100 {
+		t.Fatalf("reports %+v (heartbeats %d, percentages %v)", got, beats, pcts)
+	}
+}

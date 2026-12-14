@@ -2,6 +2,22 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 88 · 2026-12-14 · transcribe reports progress
+Did: r15's medium friction (6/6 agents: "a 14-minute run looks identical to a hung one, and I killed
+a run that may have been about to finish"). whisper-cli runs with -pp; its "progress = N%" lines
+are streamed (other stderr kept as the error tail). `speech.Options.Progress` hears a start report,
+each new percentage, and a heartbeat every 15 s while whisper is silent: a clip under 30 s is a
+single window, so whisper's own percentage goes 0 → 90 → 100 and only the heartbeat shows life.
+transcribe prints on stderr: "transcribing talk: 0:28.756 of audio, base.en, 2 pass(es) — progress
+follows; …", then "  talk pass 1/2: 40%, 0:32 elapsed, about 1:20 left" (the estimate counts the
+remaining passes) or "working, 0:45 elapsed". Cached runs stay quiet. perceive guide: it prints
+progress, can take minutes when busy, let it finish. listen and check's re-transcription unchanged.
+Tests: TestProgressHeartbeatsAndPercentages (a fake whisper-cli: start, ≥ 2 heartbeats, 40, 100,
+words intact); e2e +3 (start line, pass line, cached run quiet).
+Measured: idle 4 cores, 28.8 s talk, 2 passes: 6.9 s, 4 progress lines + start. make check green;
+e2e 320/320.
+Next: check WARNs with source times and a listen command (r15 friction 2).
+
 ### 87 · 2026-12-14 · Eval r15 (first on Linux): 6/6 pass; transcribe needs progress
 Did: targeted T2 round on tighten, recorder and hdr-phone × sonnet/haiku (evals/results/2026-12-14-15.md):
 the tasks most exposed to the Linux move (piper fixtures, whisper.cpp from source, zscale tone

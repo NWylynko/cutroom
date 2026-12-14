@@ -10,9 +10,6 @@ Move done items to the journal, not here.
 - (none) — name `cutroom` and Apache-2.0 confirmed 2026-11-24; target is the full SPEC v1.
 
 ## NOW
-- [friction r15, medium, 6/6] `transcribe` is silent until done; under load it outlives agent shell
-  timeouts and looks hung (tighten-haiku killed a run). Print per-pass progress with elapsed time and
-  an estimate (stderr, not in --json), and say up front how long it may take.
 - [friction r15, low, 4/6] check `words` WARNs give output time only: add the source time and the
   ready `cutroom listen <source range>` command (tighten-sonnet: "not where in the source to look").
 - [fixture r15] recorder.wav peaks at 0.0 dBTP with piper (ACTION clipping in init): scale the

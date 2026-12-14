@@ -157,7 +157,8 @@ func runTranscribe(c *Ctx) (*Result, error) {
 		t0 := time.Now()
 		key := speech.KeyWithVocab(speech.Key(s.Size, s.ModTime, model, passes), vocab)
 		t, cached, err := speech.Transcribe(id, p.Abs(s), s.Facts.Audio.Start, s.Facts.Duration, key,
-			speech.Options{Model: model, Passes: passes, CacheDir: cacheDir(p), Force: c.Bool("force"), Vocab: vocab})
+			speech.Options{Model: model, Passes: passes, CacheDir: cacheDir(p), Force: c.Bool("force"), Vocab: vocab,
+				Progress: transcribeProgress(c, id, s.Facts.Duration, speech.ModelName(model))})
 		if err != nil {
 			return nil, Errf(ExitExternal, "transcribe-failed", "run `cutroom doctor`; if it passes, retry with --passes 1", "%s: %v", id, err)
 		}
@@ -252,6 +253,41 @@ func loadTranscript(p *project.Project, id string) (*speech.Transcript, error) {
 		return nil, Errf(ExitInvalid, "stale-transcript", "run `cutroom init` then `cutroom transcribe "+s.ID+"`", "source %q changed since it was transcribed", s.ID)
 	}
 	return t, nil
+}
+
+// transcribeProgress reports a transcription on stderr as it runs: a line when it starts, then one
+// whenever whisper's percentage moves and a heartbeat every 15 s, each with an estimate once there
+// is a percentage. An agent's shell that times out shows these, so a slow run never looks hung.
+func transcribeProgress(c *Ctx, id string, dur float64, model string) func(speech.Progress) {
+	return func(g speech.Progress) {
+		w := c.ErrW
+		if g.Pass == 1 && g.Pct < 0 && g.Elapsed == 0 {
+			fmt.Fprintf(w, "transcribing %s: %s of audio, %s, %d pass(es) — progress follows; whisper reports it per 30 s of audio, and a busy machine can take minutes\n",
+				id, clock(dur), model, g.Passes)
+			return
+		}
+		if g.Elapsed == 0 {
+			return
+		}
+		l := fmt.Sprintf("  %s pass %d/%d: ", id, g.Pass, g.Passes)
+		switch {
+		case g.Pct < 0:
+			l += "working, " + mmss(g.Elapsed.Seconds()) + " elapsed"
+		case g.Pct >= 100:
+			l += "100%, " + mmss(g.Elapsed.Seconds())
+		default:
+			el := g.Elapsed.Seconds()
+			left := el*float64(100-g.Pct)/float64(max(1, g.Pct)) + float64(g.Passes-g.Pass)*el*100/float64(max(1, g.Pct))
+			l += fmt.Sprintf("%d%%, %s elapsed, about %s left", g.Pct, mmss(el), mmss(left))
+		}
+		fmt.Fprintln(w, l)
+	}
+}
+
+// mmss formats a duration in seconds as m:ss.
+func mmss(s float64) string {
+	n := int(s + 0.5)
+	return fmt.Sprintf("%d:%02d", n/60, n%60)
 }
 
 // longer reports whether a take of length a is longer than one of length b by more than a frame

@@ -539,6 +539,14 @@ expect "move by words"                'moved s[0-9]+ to the start'         cutro
 popd >/dev/null
 
 
+# r15 friction: transcribe reports progress on stderr (start line, then per pass), never silent
+G="$W/progress"; mkdir -p "$G"; cp $FIX/talk.mp4 "$G/"; pushd "$G" >/dev/null
+cutroom init talk.mp4 >/dev/null
+expect "transcribe says it started"  'transcribing talk: 0:2[0-9.]+ of audio, .*progress follows'  cutroom transcribe --passes 1
+expect "transcribe reports the pass" 'talk pass 1/1: 100%'                                        sh -c 'cutroom transcribe --passes 1 --force 2>&1 >/dev/null'
+expect "cached run is quiet"         '^0$'                                                         sh -c 'cutroom transcribe --passes 1 2>&1 >/dev/null | grep -c "transcribing" || true'
+popd >/dev/null
+
 # L04: a source whose picture starts 43 ms after its sound renders in sync
 L="$W/late"; mkdir -p "$L"; cp $FIX/talk-late.mp4 "$L/"; pushd "$L" >/dev/null
 voff=$(python3 -c "import json;print('%.3f'%json.load(open('$FIX/talk-late.json'))['facts']['video_start_stream'])" | sed 's/\./\\./') # as this ffmpeg wrote it
