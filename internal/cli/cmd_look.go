@@ -125,7 +125,7 @@ func defaultVideo(p *project.Project, id string) (*project.Source, error) {
 	var best *project.Source
 	for _, id := range p.IDs() {
 		s := p.Sources[id]
-		if s.Facts.Video != nil && (best == nil || s.Facts.Duration > best.Facts.Duration+1e-6) {
+		if s.Facts.Video != nil && (best == nil || longer(s.Facts.Duration, best.Facts.Duration)) {
 			best = s
 		}
 	}

@@ -6,6 +6,9 @@ jargon come out wrong ("work providers" for OAuth providers): give them once wit
 --vocab "OAuth, iCloud, GitHub"` — the recogniser spells them as given, the list is kept for the
 project (and its shorts), and `check` hears with it too. List only words that are really said: the
 list nudges the recogniser towards them. A single wrong word left over: `transcript --fix` (captions).
+It takes seconds on an idle machine and can take many minutes on a busy one: it prints progress on
+stderr (a line per step, at least every 15 s), so a run that is still printing is working — let it
+finish, or run it in the background and watch for its last line. Killing it loses the pass.
 Then:
 
 - `cutroom transcript` — one line per phrase with its time range and the pause after it. Read this

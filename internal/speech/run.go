@@ -16,6 +16,17 @@ type Options struct {
 	CacheDir string // <project>/.cutroom
 	Force    bool
 	Vocab    []string // names and terms to spell as given (the recogniser's prompt)
+	// Progress, if set, hears each pass's progress: when the recogniser reports a percentage, and a
+	// heartbeat every Heartbeat (default 15 s) while it works, so a slow run never looks hung.
+	Progress  func(Progress)
+	Heartbeat time.Duration
+}
+
+// Progress is a point in a transcription: pass (1-based) of passes, the percentage of this pass's
+// audio done (-1 before the recogniser reports one), and the time since the pass started.
+type Progress struct {
+	Pass, Passes, Pct int
+	Elapsed           time.Duration
 }
 
 // Key identifies a transcript's inputs; a different key means re-transcribe.
@@ -90,13 +101,14 @@ func Transcribe(id, src string, audioStart, duration float64, key string, o Opti
 	}
 	defer os.RemoveAll(tmp)
 
-	raw, err := Whisper(o.Model, wav, VocabPrompt(o.Vocab), tmp)
+	passes := max(1, o.Passes)
+	raw, err := whisperPass(o, 1, passes, wav, VocabPrompt(o.Vocab), tmp)
 	if err != nil {
 		return nil, false, err
 	}
 	words, sus := Build(raw, env, audioStart, duration)
 	if o.Passes >= 2 {
-		raw2, err := Whisper(o.Model, wav, strings.TrimSpace(VocabPrompt(o.Vocab)+" "+DisfluencyPrompt), tmp)
+		raw2, err := whisperPass(o, 2, passes, wav, strings.TrimSpace(VocabPrompt(o.Vocab)+" "+DisfluencyPrompt), tmp)
 		if err != nil {
 			return nil, false, err
 		}
@@ -117,6 +129,51 @@ func Transcribe(id, src string, audioStart, duration float64, key string, o Opti
 		return nil, false, err
 	}
 	return t, false, nil
+}
+
+// whisperPass runs one recognition pass, reporting its progress to o.Progress.
+func whisperPass(o Options, pass, passes int, wav, prompt, tmp string) ([]RawWord, error) {
+	if o.Progress == nil {
+		return Whisper(o.Model, wav, prompt, tmp, nil)
+	}
+	beat := o.Heartbeat
+	if beat <= 0 {
+		beat = 15 * time.Second
+	}
+	t0 := time.Now()
+	pcts := make(chan int, 16)
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		tick := time.NewTicker(beat)
+		defer tick.Stop()
+		pct := -1
+		o.Progress(Progress{pass, passes, pct, 0})
+		for {
+			select {
+			case p := <-pcts:
+				if p > pct {
+					pct = p
+					o.Progress(Progress{pass, passes, pct, time.Since(t0)})
+					tick.Reset(beat)
+				}
+			case <-tick.C:
+				o.Progress(Progress{pass, passes, pct, time.Since(t0)})
+			case <-done:
+				return
+			}
+		}
+	}()
+	raw, err := Whisper(o.Model, wav, prompt, tmp, func(p int) {
+		select {
+		case pcts <- p:
+		default:
+		}
+	})
+	close(done)
+	<-finished
+	return raw, err
 }
 
 func sortSuspects(s []Suspect) {

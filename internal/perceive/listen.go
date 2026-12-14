@@ -89,7 +89,7 @@ func Listen(src string, a, b float64, words []speech.Word, cuts []float64, roomT
 		}
 	}
 	if model != "" {
-		raw, err := speech.Whisper(model, wav, "", tmp)
+		raw, err := speech.Whisper(model, wav, "", tmp, nil)
 		if err == nil {
 			var h []string
 			for _, w := range raw {

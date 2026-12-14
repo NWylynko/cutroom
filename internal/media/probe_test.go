@@ -1,11 +1,31 @@
 package media
 
 import (
+	"encoding/json"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
+
+// countFrames counts a file's video packets with ffprobe, independently of Probe (fixture lengths
+// depend on the TTS voice that made them).
+func countFrames(t *testing.T, p string) int {
+	t.Helper()
+	b, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
+		"-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", p).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
@@ -30,7 +50,7 @@ func TestCleanSourceHasNoWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Video.VFR || f.Video.Rotation != 0 || f.Video.Frames != 907 || len(f.Warnings) != 0 {
+	if f.Video.VFR || f.Video.Rotation != 0 || f.Video.Frames != countFrames(t, fixture(t, "talk.mp4")) || len(f.Warnings) != 0 {
 		t.Fatalf("clean fixture: vfr=%v rot=%d frames=%d warnings=%v", f.Video.VFR, f.Video.Rotation, f.Video.Frames, f.Warnings)
 	}
 	if !f.Audio.Measured || f.Audio.LUFS > -10 || f.Audio.LUFS < -40 {
@@ -44,12 +64,24 @@ func TestL02_DetectVFRAndAudioOffset(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := f.Video
-	if !v.VFR || v.Gaps != 11 || v.Frames != 885 {
-		t.Fatalf("vfr=%v gaps=%d frames=%d (want true, 11, 885)", v.VFR, v.Gaps, v.Frames)
+	want := countFrames(t, fixture(t, "talk.mp4")) - 22 // 11 gaps of 2 dropped frames
+	if !v.VFR || v.Gaps != 11 || v.Frames != want {
+		t.Fatalf("vfr=%v gaps=%d frames=%d (want true, 11, %d)", v.VFR, v.Gaps, v.Frames, want)
 	}
-	// stream copy of AAC keeps the priming frame: first sample pts 0.063667 (content at 0.085)
-	if math.Abs(f.AVOffset-0.063667) > 0.0005 || !warned(f, "vfr") || !warned(f, "av-offset") {
-		t.Fatalf("av offset %.6f, warnings %v", f.AVOffset, f.Warnings)
+	// stream copy of AAC keeps the priming frame: the first sample's pts is the content start (0.085)
+	// less the priming delay as this ffmpeg wrote it (0.063667 with ffmpeg 9, 0.063 with 6.1); the
+	// fixture manifest records it as ffprobe reads it.
+	var m struct {
+		Facts struct {
+			Start float64 `json:"audio_start_stream"`
+		} `json:"facts"`
+	}
+	b, err := os.ReadFile(strings.TrimSuffix(fixture(t, "talk-vfr.mp4"), ".mp4") + ".json")
+	if err != nil || json.Unmarshal(b, &m) != nil || m.Facts.Start < 0.06 || m.Facts.Start > 0.085 {
+		t.Fatalf("talk-vfr.json: audio_start_stream %v (%v)", m.Facts.Start, err)
+	}
+	if math.Abs(f.AVOffset-m.Facts.Start) > 0.0005 || !warned(f, "vfr") || !warned(f, "av-offset") {
+		t.Fatalf("av offset %.6f (want %.6f), warnings %v", f.AVOffset, m.Facts.Start, f.Warnings)
 	}
 }
 

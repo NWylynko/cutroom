@@ -122,3 +122,13 @@ func TestFaceInFrameThroughTheCrop(t *testing.T) {
 		t.Errorf("same shape: unchanged, got %v", f)
 	}
 }
+
+func TestLongerNeedsMoreThanAFrame(t *testing.T) {
+	// talk.mp4 vs its VFR copy differ by 0.3 ms of AAC padding: the same length, first id wins
+	if longer(28.756333, 28.756) || longer(28.756, 28.756333) {
+		t.Fatal("takes within a frame must tie")
+	}
+	if !longer(30.3, 28.756) || longer(2.6, 28.756) {
+		t.Fatal("a take longer by more than a frame must win, a short pickup must not")
+	}
+}

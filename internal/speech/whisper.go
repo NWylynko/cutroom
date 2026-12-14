@@ -1,9 +1,13 @@
 package speech
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -30,10 +34,14 @@ func ModelName(path string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "ggml-"), ".bin")
 }
 
-// Whisper runs one pass of whisper-cli over wav and returns words.
-func Whisper(model, wav, prompt, tmpDir string) ([]RawWord, error) {
+// Whisper runs one pass of whisper-cli over wav and returns words. onPct, if set, hears the
+// percentages whisper-cli reports as it goes (-pp).
+func Whisper(model, wav, prompt, tmpDir string, onPct func(int)) ([]RawWord, error) {
 	of := filepath.Join(tmpDir, "pass")
 	args := []string{"-m", model, "-f", wav, "-ojf", "-of", of, "-np", "-l", "en"}
+	if onPct != nil {
+		args = append(args, "-pp")
+	}
 	name := ModelName(model)
 	if dtwPresets[name] {
 		args = append(args, "-nfa", "-dtw", name) // DTW needs flash attention off
@@ -41,7 +49,7 @@ func Whisper(model, wav, prompt, tmpDir string) ([]RawWord, error) {
 	if prompt != "" {
 		args = append(args, "--prompt", prompt)
 	}
-	if _, err := deps.Run("whisper-cli", args...); err != nil {
+	if err := runWhisper(args, onPct); err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(of + ".json")
@@ -50,6 +58,41 @@ func Whisper(model, wav, prompt, tmpDir string) ([]RawWord, error) {
 	}
 	defer os.Remove(of + ".json")
 	return parseWhisper(b)
+}
+
+var pctRe = regexp.MustCompile(`progress =\s*(\d+)%`)
+
+// runWhisper runs whisper-cli, passing each "progress = N%" line on stderr to onPct.
+func runWhisper(args []string, onPct func(int)) error {
+	if onPct == nil {
+		_, err := deps.Run("whisper-cli", args...)
+		return err
+	}
+	cmd := exec.Command("whisper-cli", args...)
+	pipe, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return &deps.ToolError{Tool: "whisper-cli", Err: err}
+	}
+	var tail []string // the last stderr lines, for an error message
+	sc := bufio.NewScanner(pipe)
+	for sc.Scan() {
+		l := sc.Text()
+		if m := pctRe.FindStringSubmatch(l); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			onPct(n)
+			continue
+		}
+		if tail = append(tail, l); len(tail) > 20 {
+			tail = tail[1:]
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return &deps.ToolError{Tool: "whisper-cli", Err: err, Stderr: strings.TrimSpace(strings.Join(tail, "\n"))}
+	}
+	return nil
 }
 
 type wjson struct {

@@ -4,9 +4,28 @@ Top = next. Tags: `[friction]` from an eval (quote the agent), `[lesson Lxx]`, `
 Move done items to the journal, not here.
 
 ## Needs human
+- [r86] On a Mac: run `make e2e` and `make grade-selftest` once with `say` fixtures (`rm -rf
+  evals/work/fixtures` first). Since journal 86, e2e reads times from the manifests; it has only been
+  run on Linux/piper (the loop now runs in a Linux container).
 - (none) — name `cutroom` and Apache-2.0 confirmed 2026-11-24; target is the full SPEC v1.
 
 ## NOW
+- [fixture r15/r90] Piper fixtures: (1) every line is normalised to full scale → recorder.wav
+  peaks at 0.0 dBFS (clipping ACTION in init); `--volume 0.5` peaks at −6 dBFS. (2) Piper's noise is
+  random per run, so fixtures differ on every build (speech length, "um" heard as "Bum");
+  `--noise-scale 0 --noise-w-scale 0` makes lines identical, and with `--length-scale 0.9` whisper
+  reads every line verbatim (1.1/1.2 give "an AUX"/"an ox" for Linux). (3) recorder.wav still
+  differs between builds: its 1.7 s lead-in `anoisesrc` has no seed. With those settings
+  `internal/align` tests failed once — not investigated, and e2e failed on length: at 0.9 the talk
+  is ~27 s, so the tighten grader's duration (13–18.5 s, got 11.7) and `listen too long` (recorder
+  < 30 s) fail — keep the speech length near say's (lengthen pauses instead). Do: seed every noise
+  source, apply (1)+(2), fix align, then e2e and grade-selftest.
+- [friction r15, low] transcribe: skip audio-only sources unless asked (`transcribe` with no ids);
+  verify guide: say the words check uses the transcript's model; render guide: list HDR tone mapping
+  under "handled for you"; say the defaults (H.264 yuv420p bt709 faststart) suit YouTube.
+- [linux r85] Grader `tone_mapped` on Linux (zscale+hable reference) doesn't catch a plain matrix
+  conversion of HLG on the testsrc fixture (within 10% on saturation and luma range): find a measure
+  that separates them (e.g. highlight clipping / mid-grey level), then self-test hdrnaive must FAIL.
 - [friction r13, low] `sync`: per-segment residuals before rendering (recorder haiku).
 - [friction r13, low] `timeline --joins` with each join's listened level (tighten haiku); .
 - [r69] Face box from skin heuristics is rough (warm walls read as skin); a real face detector
@@ -29,7 +48,7 @@ Move done items to the journal, not here.
 - [friction r11, low] `overlay add` default duration = reading time; `status` names the edit behind an
   inherited warning; `doctor` says how to get a larger whisper model.
 ## M0 — leftovers
-- Fixtures on Linux: espeak-ng path untested.
+- Fixtures on Linux: espeak-ng is too robotic for whisper; use FIXTURE_TTS=piper (journal 84).
 
 ## M1 — perceive
 

@@ -2,6 +2,108 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 90 · 2026-12-14 · (stopped) Piper fixture level and determinism — findings only
+Did: started on the recorder fixture's 0.0 dBFS peak; the loop was wound down at the user's request
+before it was finished, so no fixture change is committed. Findings in BACKLOG (fixture r15/r90):
+piper normalises each line to full scale, its noise makes every build different, zero noise +
+length-scale 0.9 is deterministic and transcribed verbatim, the recorder's lead-in noise needs a
+seed, and internal/align failed once on the new fixtures (not investigated).
+Loop stopped here (user's request); nothing open beyond the backlog.
+
+### 89 · 2026-12-14 · check word WARNs say where in the source to listen
+Did: r15 friction (4/6; tighten-sonnet: "its fix line says to run `listen`, but not where in the
+source to look"). A words WARN's fix line is now ready to run: "listen: `cutroom listen 25.51-26.51
+--source talk` (talk at 0:26.007, the output's 17.34 s in s7), or the render: `cutroom listen
+out/final.mp4 16.84-17.84`", ±0.5 s around the difference; when the segment's sound comes from
+another source (a recorder) it says so. The render path is given relative to the working directory.
+Tests: TestListenFixGivesSourceTime; e2e takes the command from a real check WARN and runs it.
+Measured: on piper talk the two WARNs point at source 6.90 ("is UM") and 26.01 ("And that's it"),
+both right. make check green; e2e 322/322.
+Next: the piper recorder fixture's 0.0 dBTP peak.
+
+### 88 · 2026-12-14 · transcribe reports progress
+Did: r15's medium friction (6/6 agents: "a 14-minute run looks identical to a hung one, and I killed
+a run that may have been about to finish"). whisper-cli runs with -pp; its "progress = N%" lines
+are streamed (other stderr kept as the error tail). `speech.Options.Progress` hears a start report,
+each new percentage, and a heartbeat every 15 s while whisper is silent: a clip under 30 s is a
+single window, so whisper's own percentage goes 0 → 90 → 100 and only the heartbeat shows life.
+transcribe prints on stderr: "transcribing talk: 0:28.756 of audio, base.en, 2 pass(es) — progress
+follows; …", then "  talk pass 1/2: 40%, 0:32 elapsed, about 1:20 left" (the estimate counts the
+remaining passes) or "working, 0:45 elapsed". Cached runs stay quiet. perceive guide: it prints
+progress, can take minutes when busy, let it finish. listen and check's re-transcription unchanged.
+Tests: TestProgressHeartbeatsAndPercentages (a fake whisper-cli: start, ≥ 2 heartbeats, 40, 100,
+words intact); e2e +3 (start line, pass line, cached run quiet).
+Measured: idle 4 cores, 28.8 s talk, 2 passes: 6.9 s, 4 progress lines + start. make check green;
+e2e 320/320.
+Next: check WARNs with source times and a listen command (r15 friction 2).
+
+### 87 · 2026-12-14 · Eval r15 (first on Linux): 6/6 pass; transcribe needs progress
+Did: targeted T2 round on tighten, recorder and hdr-phone × sonnet/haiku (evals/results/2026-12-14-15.md):
+the tasks most exposed to the Linux move (piper fixtures, whisper.cpp from source, zscale tone
+mapping, the default-source tie). Two agents went idle mid-task and were nudged once with a neutral
+"continue" (no usage hints).
+Measured: 6/6 PASS, no cutroom errors. hdr-phone tone 105.3 vs 105.4 (sonnet), 66/66 frames upright;
+recorder sync 0 ms on every segment. Running six at once on 4 cores made transcribe take 14–25 min.
+Surprises: every agent's top friction was transcribe's silence (medium); under load it is the one
+command an agent can't tell from a hang. The piper recorder fixture peaks at 0.0 dBTP, so init
+raises a clipping ACTION on a test file.
+Next: transcribe progress (BACKLOG NOW top).
+
+### 86 · 2026-12-14 · e2e from ground truth: green on Linux; takes within a frame tie
+Did: e2e assertions that hardcoded the `say` voice's times now read the fixtures' ground truth.
+`expect_py` checks a command's output with a Python condition that sees talk.json (L[i] spoken
+lines, BURST, DUR) and `cutroom timeline --json`. Ranges and cut points are computed the same way
+(listen around the burst, take2 cut from line 4 ± 0.5 s, the clipped-word cut from inside words 4 and
+8, the take2 frame compared at its segment's output time). AAC/video start offsets come from the
+manifests' ffprobe readings. Most checks got stricter than the regexes they replace (start and end
+of a phrase within 0.25 s instead of "0:10.x–0:12.x"; the retake cut must start ≤ 0.15 s before
+the false start and end before the good take). Recogniser wording is accepted both ways where it
+isn't the point ("is,? [Uu][Mm]", "[Bb]y the way"). `listen too long` uses the recorder (longer
+than 30 s with any voice). FIX is absolute (checks run inside project folders).
+Product fix: the default source (look, listen, transcript) was "the longest video, ties: first id"
+with a 1 µs tie. talk-vfr beat talk by 0.3 ms of AAC padding, so look/listen silently switched to
+the VFR copy. Now takes within a frame (1/24 s) tie: TestLongerNeedsMoreThanAFrame.
+Measured: e2e 317/317 on piper fixtures (r85: 288); make check green. Not verified on macOS `say`
+fixtures (no Mac here); the new conditions were written to hold for both, and helpers avoid
+Python ≥ 3.12-only f-strings.
+Next: grader tone_mapped on Linux; then the backlog as before.
+
+### 85 · 2026-12-14 · Grader on Linux: recorder sound measured on speech, software HDR reference
+Did: the r84 `audio_from=recorder.wav` FAIL was the grader, not cutroom. A render of the same edit
+with the camera's sound proves it: above-4 kHz share vs full level, recorder render −19.3 dB,
+recorder −20.6, camera render −25.7. The grader measured each source whole, and a whole source also
+holds what the edit cut (noise burst, the recorder's 1.7 s lead-in); it now measures sources over
+their spoken lines only (manifest lines, shifted by facts.offset for the recorder). HDR: the grader's
+tone-mapped reference and the self-test's good HDR cut used VideoToolbox only; without it they use the
+zscale + hable chain. Unit tests no longer hardcode the `say` fixture: frame counts come from ffprobe
+(clean = packets of talk.mp4, VFR = that − 22), the AAC start from talk-vfr.json.
+Measured: recorder render: output −36.3 dB, recorder −36.1, camera −39.3 → PASS; the camera-sound
+render: −40.2 → FAIL (right check). make check green on piper fixtures (was failing once fixtures
+exist: 907/885 frames, 0.063667 s). grade-selftest 27/28. e2e 288/317 (r84: 287), no new FAIL.
+Surprises: (1) ffmpeg 6.1 writes the -itsoffset AAC start as 0.063000 (pts 3024), ffmpeg 9 as
+0.063667: the fixture differs by ffmpeg version, not cutroom. (2) On Linux the grader's `tone_mapped`
+can't tell a plain bt2020→bt709 matrix conversion from hable (saturation 102.8 vs 105.4, luma range
+219 vs 234, both within 10%): self-test hdrnaive passes when it should fail. Backlogged, not tuned.
+Next: e2e times from the manifests.
+
+### 84 · 2026-12-14 · Linux fixtures: Piper TTS; e2e runs to the end
+Did: first iteration on Linux (cloud container: whisper.cpp built from source, ggml-base.en,
+ffmpeg 6.1.1). espeak-ng fixtures (the untested M0 path) are unusable: whisper hears "Then install
+Linux on it" as "and install it, I saw it" and "an old laptop" as "in an old laptop" (tried
+en-us/en-gb/+f3/+m3 at 150–175 wpm). Added `FIXTURE_TTS=piper` (PIPER = binary, PIPER_VOICE =
+en_US-lessac-medium.onnx): whisper transcribes every line verbatim, even "UM". e2e no longer aborts
+when a grader run exits non-zero (`g=$(… grade …) || true`; the grep still records the FAIL).
+Measured: piper fixtures build in 22 s; talk.mp4 28.756 s (say: 30.233). e2e on piper fixtures:
+287/317 (espeak: 125 passed before the run aborted). All 30 failures are e2e assumptions tied to the
+`say` voice: hardcoded source times (burst 0:16.9, retake 0:06.200–0:09.433, take2 cut with
+`-ss 13.5 -t 2.5` misses "Then"), durations (look 400 → "30.x s long", output 19.5), offsets rounded
+from say's AAC packet layout (+0.064, 0.043), and recogniser details ("UM," with comma).
+Not verified: make e2e could not pass on this platform, before or after (cutroom itself unchanged).
+Surprises: grader `audio_from=recorder.wav` FAILs on the synced-recorder render (output HF −36.3 dB,
+camera −36.8, recorder −25.2) though `check` passes it — either piper's 22 kHz voice leaves too
+little above 4 kHz to tell sources apart, or a real bug. Investigate before anything else.
+Next: e2e times from the fixture manifests (BACKLOG NOW top).
+
 ### 83 · 2026-11-27 · Framing per segment: `edit frame --anchor auto --per-segment`
 Did: one crop anchor for a whole vertical edit can't hold a speaker framed differently across
 takes. Segments get their own fill anchor (Segment.FillAt, MSeg.FillX; 0 = the timeline's): render,
