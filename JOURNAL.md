@@ -2,6 +2,18 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 87 · 2026-12-14 · Eval r15 (first on Linux): 6/6 pass; transcribe needs progress
+Did: targeted T2 round on tighten, recorder and hdr-phone × sonnet/haiku (evals/results/2026-12-14-15.md):
+the tasks most exposed to the Linux move (piper fixtures, whisper.cpp from source, zscale tone
+mapping, the default-source tie). Two agents went idle mid-task and were nudged once with a neutral
+"continue" (no usage hints).
+Measured: 6/6 PASS, no cutroom errors. hdr-phone tone 105.3 vs 105.4 (sonnet), 66/66 frames upright;
+recorder sync 0 ms on every segment. Running six at once on 4 cores made transcribe take 14–25 min.
+Surprises: every agent's top friction was transcribe's silence (medium); under load it is the one
+command an agent can't tell from a hang. The piper recorder fixture peaks at 0.0 dBTP, so init
+raises a clipping ACTION on a test file.
+Next: transcribe progress (BACKLOG NOW top).
+
 ### 86 · 2026-12-14 · e2e from ground truth: green on Linux; takes within a frame tie
 Did: e2e assertions that hardcoded the `say` voice's times now read the fixtures' ground truth.
 `expect_py` checks a command's output with a Python condition that sees talk.json (L[i] spoken
