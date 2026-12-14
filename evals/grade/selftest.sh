@@ -64,9 +64,15 @@ cut $FIX/talk.mp4 "$W/recok/out/final.mp4" null "$W/rec-fixed.wav"
 want PASS recorder "$W/recok"
 
 # HDR (HLG, rotated): a correct tone map of the right cut passes; a plain matrix conversion fails on tone
+if ffmpeg -hide_banner -filters 2>/dev/null | grep -q ' scale_vt '; then
 ffmpeg -v error -y -hwaccel videotoolbox -hwaccel_output_format videotoolbox_vld -display_rotation 0 -i $FIX/talk-hdr.mov \
   -vf "scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=p010le,hflip,vflip,format=yuv420p" \
   -c:v libx264 -preset veryfast -crf 18 -color_trc bt709 -color_primaries bt709 -colorspace bt709 -c:a copy "$W/hdr-sdr.mp4"
+else # no VideoToolbox (Linux): tone map in software
+ffmpeg -v error -y -display_rotation 0 -i $FIX/talk-hdr.mov \
+  -vf "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,hflip,vflip" \
+  -c:v libx264 -preset veryfast -crf 18 -color_trc bt709 -color_primaries bt709 -colorspace bt709 -c:a copy "$W/hdr-sdr.mp4"
+fi
 cut "$W/hdr-sdr.mp4" "$W/hdrgood/out/final.mp4"
 want PASS hdr-phone "$W/hdrgood"
 ffmpeg -v error -y -i $FIX/talk-hdr.mov -vf "colorspace=all=bt709:iall=bt2020:format=yuv420p" -c:v libx264 -preset veryfast \

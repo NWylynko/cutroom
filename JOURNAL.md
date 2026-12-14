@@ -2,6 +2,24 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 85 · 2026-12-14 · Grader on Linux: recorder sound measured on speech, software HDR reference
+Did: the r84 `audio_from=recorder.wav` FAIL was the grader, not cutroom. A render of the same edit
+with the camera's sound proves it: above-4 kHz share vs full level, recorder render −19.3 dB,
+recorder −20.6, camera render −25.7. The grader measured each source whole, and a whole source also
+holds what the edit cut (noise burst, the recorder's 1.7 s lead-in); it now measures sources over
+their spoken lines only (manifest lines, shifted by facts.offset for the recorder). HDR: the grader's
+tone-mapped reference and the self-test's good HDR cut used VideoToolbox only; without it they use the
+zscale + hable chain. Unit tests no longer hardcode the `say` fixture: frame counts come from ffprobe
+(clean = packets of talk.mp4, VFR = that − 22), the AAC start from talk-vfr.json.
+Measured: recorder render: output −36.3 dB, recorder −36.1, camera −39.3 → PASS; the camera-sound
+render: −40.2 → FAIL (right check). make check green on piper fixtures (was failing once fixtures
+exist: 907/885 frames, 0.063667 s). grade-selftest 27/28. e2e 288/317 (r84: 287), no new FAIL.
+Surprises: (1) ffmpeg 6.1 writes the -itsoffset AAC start as 0.063000 (pts 3024), ffmpeg 9 as
+0.063667: the fixture differs by ffmpeg version, not cutroom. (2) On Linux the grader's `tone_mapped`
+can't tell a plain bt2020→bt709 matrix conversion from hable (saturation 102.8 vs 105.4, luma range
+219 vs 234, both within 10%): self-test hdrnaive passes when it should fail. Backlogged, not tuned.
+Next: e2e times from the manifests.
+
 ### 84 · 2026-12-14 · Linux fixtures: Piper TTS; e2e runs to the end
 Did: first iteration on Linux (cloud container: whisper.cpp built from source, ggml-base.en,
 ffmpeg 6.1.1). espeak-ng fixtures (the untested M0 path) are unusable: whisper hears "Then install

@@ -143,8 +143,8 @@ func main() {
 			// Compare colourfulness and luma spread with the reference decoded through a tone map.
 			ref := filepath.Join(fixtures, sp.Ref)
 			os_, or_ := toneStats(out, nil, "")
-			rs, rr := toneStats(ref, []string{"-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld", "-display_rotation", "0"},
-				"scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=p010le")
+			pre, vf := hdrToSDR()
+			rs, rr := toneStats(ref, append(pre, "-display_rotation", "0"), vf)
 			ok := rs > 0 && rr > 0 && math.Abs(os_/rs-1) < 0.1 && math.Abs(or_/rr-1) < 0.1
 			add(c, ok, "saturation %.1f vs tone-mapped source %.1f; luma range %.0f vs %.0f (within 10%%)", os_, rs, or_, rr)
 		case strings.HasPrefix(c, "no_tone="):
@@ -160,9 +160,12 @@ func main() {
 			add(c, fmt.Sprintf("size=%dx%d", w, h) == c, "%dx%d", w, h)
 		case strings.HasPrefix(c, "audio_from="):
 			// Compare the output's high-band share with both candidate sources measured the same way.
-			db := func(p string) float64 { return 10 * math.Log10(highBandShare(p)+1e-12) }
-			o, want, cam := db(out), db(filepath.Join(fixtures, strings.TrimPrefix(c, "audio_from="))), db(filepath.Join(fixtures, "talk.mp4"))
-			add(c, math.Abs(o-want) < math.Abs(o-cam), "speech energy above 4 kHz: output %.1f dB, %s %.1f dB, camera %.1f dB", o, strings.TrimPrefix(c, "audio_from="), want, cam)
+			// Sources are measured over their spoken lines only: a whole source also holds what an
+			// edit removes (the noise burst, the recorder's lead-in), which skews its share.
+			db := func(p string, spans [][2]float64) float64 { return 10 * math.Log10(highBandShare(p, spans)+1e-12) }
+			src, cam := filepath.Join(fixtures, strings.TrimPrefix(c, "audio_from=")), filepath.Join(fixtures, "talk.mp4")
+			o, want, camDB := db(out, nil), db(src, speechSpans(src)), db(cam, speechSpans(cam))
+			add(c, math.Abs(o-want) < math.Abs(o-camDB), "speech energy above 4 kHz: output %.1f dB, %s %.1f dB, camera %.1f dB", o, strings.TrimPrefix(c, "audio_from="), want, camDB)
 		default:
 			add(c, false, "unknown check")
 		}
@@ -213,8 +216,11 @@ func frameAndSync(out string, sp spec, add func(string, bool, string, ...any)) {
 	}
 	var refFrames [][]byte
 	if sp.RefSDR {
-		refFrames = greyFramesPre(ref, []string{"-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"},
-			"scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=p010le,transpose=clock,transpose=clock")
+		pre, vf := hdrToSDR()
+		if len(pre) == 0 { // software decode applies the display rotation itself unless told not to
+			pre = []string{"-display_rotation", "0"}
+		}
+		refFrames = greyFramesPre(ref, pre, vf+",transpose=clock,transpose=clock")
 	} else if sp.VerticalCrop {
 		var anchor float64
 		refFrames, anchor = verticalRef(ref, out)
@@ -637,8 +643,42 @@ func xcorr(seg, ref []float64, maxLag int) (int, float64) {
 	return bl, best
 }
 
-// highBandShare: energy above 4 kHz / total, over the loudest 30% of 50 ms windows (speech).
-func highBandShare(p string) float64 {
+// hdrToSDR: decoder options and filter that tone-map an HLG/PQ reference to SDR bt709 — VideoToolbox
+// where it exists (macOS), else the standard zscale + hable chain (an ffmpeg with libzimg).
+func hdrToSDR() ([]string, string) {
+	fl, _ := exec.Command("ffmpeg", "-hide_banner", "-filters").Output()
+	if strings.Contains(string(fl), " scale_vt ") {
+		return []string{"-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"},
+			"scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=p010le"
+	}
+	return nil, "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+}
+
+// speechSpans: a fixture's spoken lines in its own file time (lines are in talk time; a recorder's
+// manifest gives its start offset in facts.offset).
+func speechSpans(ref string) [][2]float64 {
+	b, err := os.ReadFile(strings.TrimSuffix(ref, filepath.Ext(ref)) + ".json")
+	if err != nil {
+		return nil
+	}
+	var m struct {
+		Facts struct {
+			Offset float64 `json:"offset"`
+		} `json:"facts"`
+	}
+	json.Unmarshal(b, &m)
+	var sp [][2]float64
+	for _, l := range fixtureLines(ref) {
+		if l.Say != "" {
+			sp = append(sp, [2]float64{l.Start + m.Facts.Offset, l.End + m.Facts.Offset})
+		}
+	}
+	return sp
+}
+
+// highBandShare: energy above 4 kHz / total, over the loudest 30% of 50 ms windows (speech), only
+// windows inside spans when spans are given.
+func highBandShare(p string, spans [][2]float64) float64 {
 	read := func(af string) []float64 {
 		b, _ := exec.Command("ffmpeg", "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", "48000", "-af", af, "-f", "s16le", "-").Output()
 		o := make([]float64, len(b)/2)
@@ -651,8 +691,24 @@ func highBandShare(p string) float64 {
 	n := 2400
 	type w struct{ f, h float64 }
 	var ws []w
+	inside := func(t0, t1 float64) bool {
+		if spans == nil {
+			return true
+		}
+		for _, s := range spans {
+			if t0 >= s[0] && t1 <= s[1] {
+				return true
+			}
+		}
+		return false
+	}
 	for i := 0; i+n <= len(full) && i+n <= len(hi); i += n {
-		ws = append(ws, w{rms(full[i : i+n]), rms(hi[i : i+n])})
+		if inside(float64(i)/48000, float64(i+n)/48000) {
+			ws = append(ws, w{rms(full[i : i+n]), rms(hi[i : i+n])})
+		}
+	}
+	if len(ws) == 0 {
+		return 0
 	}
 	sort.Slice(ws, func(i, j int) bool { return ws[i].f > ws[j].f })
 	ws = ws[:max(1, len(ws)*3/10)]

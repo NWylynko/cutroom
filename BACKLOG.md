@@ -7,13 +7,15 @@ Move done items to the journal, not here.
 - (none) — name `cutroom` and Apache-2.0 confirmed 2026-11-24; target is the full SPEC v1.
 
 ## NOW
-- [linux r84] Grader `audio_from=recorder.wav` FAILs on the e2e synced-recorder render with piper
-  fixtures (output HF −36.3 dB ≈ camera −36.8, recorder −25.2) while `check` passes: is the recorder's
-  sound in the render? Rule out a real bug first; then make the measure work for a 22 kHz voice.
 - [linux r84] e2e is tied to the macOS `say` voice (30 FAILs on piper fixtures, see journal 84): take
   source times from the manifests (talk.json lines, burst, take2/pickup cut points, audio_start_stream,
   video_start_stream, duration) and post-edit numbers from cutroom's own `--json`, without loosening
   what each check proves. Done = `make e2e` green on piper fixtures; keep `say` green too.
+  r85: 29 left; offsets come from manifest facts (audio_start_stream, video_start_stream: ffmpeg 6.1
+  and 9 write different AAC starts).
+- [linux r85] Grader `tone_mapped` on Linux (zscale+hable reference) doesn't catch a plain matrix
+  conversion of HLG on the testsrc fixture (within 10% on saturation and luma range): find a measure
+  that separates them (e.g. highlight clipping / mid-grey level), then self-test hdrnaive must FAIL.
 - [friction r13, low] `sync`: per-segment residuals before rendering (recorder haiku).
 - [friction r13, low] `timeline --joins` with each join's listened level (tighten haiku); .
 - [r69] Face box from skin heuristics is rough (warm walls read as skin); a real face detector
