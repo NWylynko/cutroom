@@ -2,6 +2,14 @@
 
 One entry per loop iteration, newest first. Format: `### N · YYYY-MM-DD · title`, then Did / Measured / Surprises / Next.
 
+### 90 · 2026-12-14 · (stopped) Piper fixture level and determinism — findings only
+Did: started on the recorder fixture's 0.0 dBFS peak; the loop was wound down at the user's request
+before it was finished, so no fixture change is committed. Findings in BACKLOG (fixture r15/r90):
+piper normalises each line to full scale, its noise makes every build different, zero noise +
+length-scale 0.9 is deterministic and transcribed verbatim, the recorder's lead-in noise needs a
+seed, and internal/align failed once on the new fixtures (not investigated).
+Loop stopped here (user's request); nothing open beyond the backlog.
+
 ### 89 · 2026-12-14 · check word WARNs say where in the source to listen
 Did: r15 friction (4/6; tighten-sonnet: "its fix line says to run `listen`, but not where in the
 source to look"). A words WARN's fix line is now ready to run: "listen: `cutroom listen 25.51-26.51

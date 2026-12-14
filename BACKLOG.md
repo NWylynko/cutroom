@@ -10,8 +10,16 @@ Move done items to the journal, not here.
 - (none) — name `cutroom` and Apache-2.0 confirmed 2026-11-24; target is the full SPEC v1.
 
 ## NOW
-- [fixture r15] recorder.wav peaks at 0.0 dBTP with piper (ACTION clipping in init): scale the
-  fixture voice to a few dB below full scale.
+- [fixture r15/r90] Piper fixtures: (1) every line is normalised to full scale → recorder.wav
+  peaks at 0.0 dBFS (clipping ACTION in init); `--volume 0.5` peaks at −6 dBFS. (2) Piper's noise is
+  random per run, so fixtures differ on every build (speech length, "um" heard as "Bum");
+  `--noise-scale 0 --noise-w-scale 0` makes lines identical, and with `--length-scale 0.9` whisper
+  reads every line verbatim (1.1/1.2 give "an AUX"/"an ox" for Linux). (3) recorder.wav still
+  differs between builds: its 1.7 s lead-in `anoisesrc` has no seed. With those settings
+  `internal/align` tests failed once — not investigated, and e2e failed on length: at 0.9 the talk
+  is ~27 s, so the tighten grader's duration (13–18.5 s, got 11.7) and `listen too long` (recorder
+  < 30 s) fail — keep the speech length near say's (lengthen pauses instead). Do: seed every noise
+  source, apply (1)+(2), fix align, then e2e and grade-selftest.
 - [friction r15, low] transcribe: skip audio-only sources unless asked (`transcribe` with no ids);
   verify guide: say the words check uses the transcript's model; render guide: list HDR tone mapping
   under "handled for you"; say the defaults (H.264 yuv420p bt709 faststart) suit YouTube.
